@@ -4,14 +4,14 @@ use glutin::surface::{WindowSurface};
 use imgui::{ConfigFlags, Context, FontConfig, FontGlyphRanges, FontSource};
 use imgui_glium_renderer::Renderer;
 use imgui_winit_support::{HiDpiMode, WinitPlatform};
-use imgui_winit_support::winit::{dpi::LogicalSize, event_loop::EventLoop};
+use imgui_winit_support::winit::{dpi::LogicalSize, event_loop::{EventLoop, ControlFlow}};
 use winit::{
     event::{Event, WindowEvent},
     window::{Icon, Window, WindowAttributes},
 };
 use std::{
     path::Path,
-    time::Instant,
+    time::{Instant, Duration},
 };
 
 use crate::{app::App, clipboard};
@@ -42,6 +42,7 @@ pub fn init(title: &str) -> System {
     };
 
     let event_loop = EventLoop::new().expect("Failed to create EventLoop");
+    event_loop.set_control_flow(ControlFlow::Poll);
     let window_attributes = WindowAttributes::default()
         .with_title(title)
         .with_inner_size(LogicalSize::new(1024, 768))
@@ -163,12 +164,13 @@ impl System {
 
         #[allow(deprecated)]
         event_loop.run(move |event, window_target| match event {
-            Event::NewEvents(_) => {
+            Event::AboutToWait => {
+                std::thread::sleep(Duration::from_millis(16));
+
                 let now = Instant::now();
                 imgui.io_mut().update_delta_time(now - last_frame);
                 last_frame = now;
-            }
-            Event::AboutToWait => {
+
                 platform
                     .prepare_frame(imgui.io_mut(), &window)
                     .expect("Failed to prepare frame");
