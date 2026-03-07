@@ -1,22 +1,15 @@
-use glium::Surface;
-use glutin::{
-    config::ConfigTemplateBuilder,
-    context::{ContextAttributesBuilder, NotCurrentGlContext},
-    display::{GetGlDisplay, GlDisplay},
-    surface::{SurfaceAttributesBuilder, WindowSurface},
-};
-use raw_window_handle::HasRawWindowHandle;
+use glium::{self, Surface};
+use glutin::surface::{WindowSurface};
 
 use imgui::{ConfigFlags, Context, FontConfig, FontGlyphRanges, FontSource};
 use imgui_glium_renderer::Renderer;
 use imgui_winit_support::{HiDpiMode, WinitPlatform};
-use imgui_winit_support::winit::{dpi::LogicalSize, event_loop::EventLoop, window::WindowBuilder};
+use imgui_winit_support::winit::{dpi::LogicalSize, event_loop::EventLoop};
 use winit::{
     event::{Event, WindowEvent},
-    window::{Icon, Window},
+    window::{Icon, Window, WindowAttributes},
 };
 use std::{
-    num::NonZeroU32,
     path::Path,
     time::Instant,
 };
@@ -47,45 +40,16 @@ pub fn init(title: &str) -> System {
         Some(file_name) => file_name.to_str().unwrap(),
         None => title,
     };
+
     let event_loop = EventLoop::new().expect("Failed to create EventLoop");
-    // let context = glutin::ContextBuilder::new().with_vsync(true);
-    let builder = WindowBuilder::new()
-        .with_title(title.to_owned())
-        .with_inner_size(LogicalSize::new(1024f64, 768f64))
+    let window_attributes = WindowAttributes::default()
+        .with_title(title)
+        .with_inner_size(LogicalSize::new(1024, 768))
         .with_window_icon(load_icon());
 
-     let (window, cfg) = glutin_winit::DisplayBuilder::new()
-        .with_window_builder(Some(builder))
-        .build(&event_loop, ConfigTemplateBuilder::new(), |mut configs| {
-            configs.next().unwrap()
-        })
-        .expect("Failed to create OpenGL window");
-    let window = window.unwrap();
-
-    let context_attribs = ContextAttributesBuilder::new().build(Some(window.raw_window_handle()));
-    let context = unsafe {
-        cfg.display()
-            .create_context(&cfg, &context_attribs)
-            .expect("Failed to create OpenGL context")
-    };
-
-    let surface_attribs = SurfaceAttributesBuilder::<WindowSurface>::new().build(
-        window.raw_window_handle(),
-        NonZeroU32::new(1024).unwrap(),
-        NonZeroU32::new(768).unwrap(),
-    );
-    let surface = unsafe {
-        cfg.display()
-            .create_window_surface(&cfg, &surface_attribs)
-            .expect("Failed to create OpenGL surface")
-    };
-
-    let context = context
-        .make_current(&surface)
-        .expect("Failed to make OpenGL context current");
-
-    let display = glium::Display::from_context_surface(context, surface)
-        .expect("Failed to create glium Display");
+    let (window, display) = glium::backend::glutin::SimpleWindowBuilder::new()
+        .set_window_builder(window_attributes)
+        .build(&event_loop);
 
     let mut imgui = Context::create();
     imgui.set_ini_filename(None);
@@ -96,7 +60,7 @@ pub fn init(title: &str) -> System {
         eprintln!("Failed to initialize clipboard");
     }
 
-    let mut platform = WinitPlatform::init(&mut imgui);
+    let mut platform = WinitPlatform::new(&mut imgui);
     {
         let dpi_mode = if let Ok(factor) = std::env::var("IMGUI_EXAMPLE_FORCE_DPI_FACTOR") {
             // Allow forcing of HiDPI factor for debugging purposes
@@ -111,12 +75,10 @@ pub fn init(title: &str) -> System {
         platform.attach_window(imgui.io_mut(), &window, dpi_mode);
     }
 
-    let hidpi_factor = platform.hidpi_factor() as f32;
-
     imgui.fonts().add_font(&[
         FontSource::TtfData {
             data: include_bytes!("../resources/Lucon.ttf"),
-            size_pixels: 12.0 * hidpi_factor,
+            size_pixels: 12.0,
             config: Some(FontConfig {
                 // As imgui-glium-renderer isn't gamma-correct with it's font rendering,
                 // we apply an arbitrary multiplier to make the font a bit "heavier".
@@ -131,7 +93,7 @@ pub fn init(title: &str) -> System {
         },
         FontSource::TtfData {
             data: include_bytes!("../resources/mplus-1p-regular.ttf"),
-            size_pixels: 15.0 * hidpi_factor,
+            size_pixels: 15.0,
             config: Some(FontConfig {
                 // Oversampling font helps improve text rendering at expense of larger
                 // font atlas texture.
@@ -144,7 +106,7 @@ pub fn init(title: &str) -> System {
         },
         FontSource::TtfData {
             data: include_bytes!("../resources/mplus-1p-regular.ttf"),
-            size_pixels: 15.0 * hidpi_factor,
+            size_pixels: 15.0,
             config: Some(FontConfig {
                 // Oversampling font helps improve text rendering at expense of larger
                 // font atlas texture.
@@ -168,19 +130,7 @@ pub fn init(title: &str) -> System {
         },
     ]);
 
-    // @Cleanup:
-    // This is apprently necessary on MacOS, because it pretend it has 2x less pixel
-    // than it actually does, so the trick is to rasterize the font twice as big and
-    // scale it down in order to have font of the right size, but crisp looking.
-    //
-    // Can somebody test??
-    //
-    // imgui.io_mut().font_global_scale = (1.0 / hidpi_factor) as f32;
-
-    imgui.style_mut().scale_all_sizes(hidpi_factor);
-
-    let renderer = Renderer::init(&mut imgui, &display).expect("Failed to initialize renderer");
-
+    let renderer = Renderer::new(&mut imgui, &display).expect("Failed to initialize renderer");
     return System {
         event_loop,
         display,
@@ -209,9 +159,9 @@ impl System {
             .config_flags
             .set(ConfigFlags::NAV_ENABLE_KEYBOARD, true);
 
-        let hidpi_factor = platform.hidpi_factor() as f32;
-
         let mut last_frame = Instant::now();
+
+        #[allow(deprecated)]
         event_loop.run(move |event, window_target| match event {
             Event::NewEvents(_) => {
                 let now = Instant::now();
@@ -254,20 +204,18 @@ impl System {
                 app.process_drag_drop(imgui.io_mut());
             }
             Event::WindowEvent {
+                event: WindowEvent::Resized(new_size),
+                ..
+            } => {
+                if new_size.width > 0 && new_size.height > 0 {
+                    display.resize((new_size.width, new_size.height));
+                }
+                platform.handle_event(imgui.io_mut(), &window, &event);
+            }
+            Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
             } => window_target.exit(),
-            Event::WindowEvent {
-                event: WindowEvent::Resized(new_size),
-                ..
-            } => imgui.io_mut().display_size = [new_size.width as f32, new_size.height as f32],
-            // @Cleanup:
-            // Unclear whether that's really necessary or there is an issue in "imgui-winit-support"
-            // crate, but we need to do it.
-            Event::WindowEvent {
-                event: WindowEvent::CursorMoved { position, ..},
-                ..
-            } => imgui.io_mut().add_mouse_pos_event([(position.x as f32)/hidpi_factor, (position.y as f32)/hidpi_factor]),
             event => {
                 if !app.handle_event(&window, &event) {
                     platform.handle_event(imgui.io_mut(), &window, &event);
