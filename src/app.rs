@@ -452,7 +452,6 @@ impl App {
                 self.tabs.push(self.default_search_tab());
             }
 
-            ui.menu_item_config("Open...").shortcut("CTRL+O").build();
             ui.separator();
             if ui.menu_item_config("Quit").shortcut("CTRL+Q").build() {
                 *keep_running = false;
