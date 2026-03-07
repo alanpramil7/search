@@ -1,9 +1,9 @@
 [package]
 name = "search"
-version = "0.9.0"
+version = "0.10.0"
 edition = "2021"
-homepage = "https://github.com/reduf/search"
-repository = "https://github.com/reduf/search"
+homepage = "https://github.com/ldufr/search"
+repository = "https://github.com/ldufr/search"
 license = "MIT"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
