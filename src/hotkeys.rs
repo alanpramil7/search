@@ -23,7 +23,10 @@ impl HotkeysWindow {
         }
 
         let display_size = ui.io().display_size;
-        let settings_window_size = [750.0, 562.0];
+        let settings_window_size = [
+            (display_size[0] * 0.9).min(1400.0),
+            (display_size[1] * 0.9).min(640.0),
+        ];
         let pos_x = (display_size[0] / 2.0) - (settings_window_size[0] / 2.0);
         let pos_y = (display_size[1] / 2.0) - (settings_window_size[1] / 2.0);
 

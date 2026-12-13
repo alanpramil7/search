@@ -523,6 +523,11 @@ impl App {
         }
     }
 
+    fn format_vim_open_arg(path: &str, line_number: usize) -> String {
+        let escaped_path = path.replace(' ', "\\ ");
+        format!("+{} {}", line_number, escaped_path)
+    }
+
     fn draw_selectable_path(
         &mut self,
         ui: &Ui,
@@ -549,6 +554,9 @@ impl App {
                 ));
             } else {
                 tab.last_selected_id = Some((row_id, line_id));
+                let vim_arg =
+                    Self::format_vim_open_arg(full_path.as_ref(), line.line_number as usize);
+                ui.set_clipboard_text(&vim_arg);
             }
         }
 
@@ -583,6 +591,12 @@ impl App {
 
             if ui.menu_item_config("Copy Full Path").build() {
                 ui.set_clipboard_text(full_path.as_ref());
+            }
+
+            if ui.menu_item_config("Copy Path and Line (+line)").build() {
+                let vim_arg =
+                    Self::format_vim_open_arg(full_path.as_ref(), line.line_number as usize);
+                ui.set_clipboard_text(&vim_arg);
             }
 
             if ui.menu_item_config("Open Containing Folder").build() {
@@ -744,6 +758,17 @@ impl App {
                     ui.table_next_column();
                     ui.text("Paths:");
                     ui.table_next_column();
+                    let style = unsafe { ui.style() };
+                    let item_spacing = style.item_spacing[0];
+                    let frame_padding = style.frame_padding[0];
+                    let paths_controls_width = ui.calc_text_size("(?)")[0]
+                        + ui.calc_text_size("Add")[0]
+                        + ui.calc_text_size("Replace")[0]
+                        + frame_padding * 4.0
+                        + item_spacing * 3.0;
+                    let paths_input_width =
+                        (ui.content_region_avail()[0] - paths_controls_width).max(200.0);
+                    ui.set_next_item_width(paths_input_width);
                     let mut paths_edited = ui
                         .input_text("##paths", &mut tab.config.paths)
                         .enter_returns_true(true)
@@ -798,9 +823,34 @@ impl App {
                         ui.table_next_column();
                         ui.text("Text:");
 
-                        // How can we calculate that dynamically such that the button fits in the window?
                         ui.table_next_column();
-                        let _w = ui.push_item_width(450.0);
+                        let style = unsafe { ui.style() };
+                        let item_spacing = style.item_spacing[0];
+                        let item_inner_spacing = style.item_inner_spacing[0];
+                        let checkbox_width = |label: &str| {
+                            ui.frame_height()
+                                + item_inner_spacing
+                                + ui.calc_text_size(label)[0]
+                                + item_spacing
+                        };
+                        let context_input_width =
+                            ui.frame_height() * 2.0 + ui.calc_text_size("000")[0];
+                        let context_width = context_input_width
+                            + item_inner_spacing
+                            + ui.calc_text_size("Context")[0];
+                        let controls_width = checkbox_width("Regex")
+                            + checkbox_width("Ignore case")
+                            + checkbox_width("Invert match")
+                            + context_width
+                            + item_spacing;
+                        let avail_width = ui.content_region_avail()[0];
+                        let controls_same_line = avail_width >= controls_width + 220.0;
+                        let search_input_width = if controls_same_line {
+                            (avail_width - controls_width).clamp(220.0, 500.0)
+                        } else {
+                            avail_width.clamp(220.0, 600.0)
+                        };
+                        let _w = ui.push_item_width(search_input_width);
 
                         if tab.focus_query_input {
                             ui.set_keyboard_focus_here_with_offset(FocusedWidget::Next);
@@ -819,7 +869,9 @@ impl App {
                             ui.set_keyboard_focus_here_with_offset(FocusedWidget::Previous);
                         }
 
-                        ui.same_line();
+                        if controls_same_line {
+                            ui.same_line();
+                        }
                         ui.checkbox("Regex", &mut query.regex_syntax);
                         ui.same_line();
                         ui.checkbox("Ignore case", &mut query.ignore_case);
@@ -830,7 +882,7 @@ impl App {
                         }
 
                         ui.same_line();
-                        ui.set_next_item_width(80.0);
+                        ui.set_next_item_width(context_input_width);
                         let mut extra_context_value = query.extra_context as i32;
                         if ui.input_int("Context", &mut extra_context_value).build() {
                             match extra_context_value.try_into() {
@@ -1031,5 +1083,22 @@ impl App {
             // keeps thinking the button is clicked.
             io.add_mouse_button_event(MouseButton::Left, false);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::App;
+
+    #[test]
+    fn formats_vim_open_arg() {
+        assert_eq!(
+            App::format_vim_open_arg("/home/alan/src/main.rs", 42),
+            "+42 /home/alan/src/main.rs"
+        );
+        assert_eq!(
+            App::format_vim_open_arg("/home/alan/my dir/file name.rs", 7),
+            "+7 /home/alan/my\\ dir/file\\ name.rs"
+        );
     }
 }
